@@ -41,7 +41,10 @@ jobs:
       - name: Run mock tests with macOS Bash
         run: PATH="/bin:$PATH" /bin/bash tests/upall.sh
 
+      - name: Exercise a real low-disk cask upgrade
+        run: /bin/bash tests/homebrew-low-disk.sh
+
       - name: Lint shell scripts
         run: |
           command -v shellcheck >/dev/null || brew install shellcheck
-          shellcheck bin/upall tests/upall.sh
+          shellcheck bin/upall tests/*.sh
