@@ -63,6 +63,46 @@ The Oh My Zsh step uses the `ZSH` installation directory if set, otherwise
 `~/.oh-my-zsh`. Composer's global packages are updated even if that Composer
 installation does not offer `self-update`.
 
+## Review Homebrew trust and discontinued casks
+
+List configured taps and explicit trust entries before deciding what to keep:
+
+```shell
+HOMEBREW_NO_AUTO_UPDATE=1 brew tap
+HOMEBREW_NO_AUTO_UPDATE=1 brew trust
+```
+
+Running `brew trust` with no arguments lists entries without granting trust.
+Review the exact formula, cask, or command named by a warning and verify its
+source before trusting it. An installed item or a tapped repository alone
+does not establish that you still need it. Upall does not use `brew cu`.
+See [Homebrew's tap trust documentation](https://docs.brew.sh/Tap-Trust).
+
+With `jq` available, list installed casks marked deprecated or disabled in
+the metadata Homebrew can load:
+
+```shell
+(
+  set -o pipefail
+  HOMEBREW_NO_AUTO_UPDATE=1 brew info --cask --installed --json=v2 |
+    jq -r '.casks[] | select(.deprecated or .disabled) |
+      [(.full_token // .token),
+       (if .disabled then "disabled" else "deprecated" end),
+       (if .disabled then .disable_reason else .deprecation_reason end // "-"),
+       (if .disabled then (.disable_replacement_cask // .disable_replacement_formula)
+        else (.deprecation_replacement_cask // .deprecation_replacement_formula)
+        end // "-")] | @tsv'
+)
+```
+
+The columns are cask, status, reason, and suggested replacement, if any.
+Review warnings alongside the result. Homebrew may omit entries it could
+not load, so empty output does not rule out missing or untrusted metadata.
+Compare against `HOMEBREW_NO_AUTO_UPDATE=1 brew list --cask` when needed.
+A deprecated cask is scheduled for removal or disabling. A disabled cask
+cannot be installed through its current definition. Check the reason and
+review any replacement before deciding what to do with the installed app.
+
 ## Development
 
 Run `bash tests/upall.sh` from the checkout with Bash and Zsh installed.
