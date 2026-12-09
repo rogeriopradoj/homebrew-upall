@@ -68,7 +68,7 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nmock 10000000
 MOCK
 cat > "$TEST_MOCKS/du" <<'MOCK'
 #!/usr/bin/env bash
-[[ $1 == -k && $2 == "$TEST_ARCHIVE" ]] || exit 88
+[[ $1 == -k && $2 -ef $TEST_ARCHIVE ]] || exit 88
 [[ ${TEST_DU_FAILURE:-0} == 0 ]] || exit 89
 printf '2048\t%s\n' "$2"
 MOCK
