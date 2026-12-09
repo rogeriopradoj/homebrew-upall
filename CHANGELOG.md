@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0
+
+- Pass a single cask token or `owner/tap/token` to `--cask`, including in
+  low-disk mode. Dry runs show the selected cask, and resumed runs require the
+  original selection.
+
 ## 1.5.0
 
 - Update Homebrew formulae, greedy casks, and Mac App Store apps one item at a

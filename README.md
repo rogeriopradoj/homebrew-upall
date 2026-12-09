@@ -18,12 +18,16 @@ upall                                # All available updaters
 upall --cask --low-disk --dry-run     # Show the stages without running Homebrew
 upall --cask --low-disk --min-free-gib 12
 upall --cask --low-disk --resume      # Continue that workflow after interruption
+upall --cask android-studio --low-disk --dry-run
+upall --cask android-studio --low-disk
 upall --cleanup                      # Standard Homebrew cleanup, with autoremove disabled
 upall --help
 ```
 
 Use `--formula`, `--cask`, `--mas`, `--composer`, or `--oh-my-zsh` to select one
-updater. Homebrew metadata refreshes once before the selected formula or cask
+updater. Pass a cask token or a full `owner/tap/token` after `--cask` to limit
+the run to that cask. If Homebrew reports no upgrade for the selected cask,
+Upall skips it. Homebrew metadata refreshes once before the selected formula or cask
 upgrades. Casks use Homebrew's greedy mode, including casks marked as
 auto-updating or `version :latest`. The legacy `brew cu` extension is no longer
 required. Homebrew reports its own warnings about taps and discontinued casks.
@@ -48,7 +52,7 @@ and reported as failures when explicitly selected.
 
 Progress is stored in `${XDG_STATE_HOME:-$HOME/.local/state}/upall`, or in the
 absolute path set by `UPALL_STATE_DIR`. Rerun with `--resume` and the original
-selector and low-disk setting. You can change the free-space minimum. The
+selector, cask token if specified, and low-disk setting. You can change the free-space minimum. The
 updaters rediscover what is outdated and skip already recorded successes. A step
 interrupted before it could record success can be attempted again. To start
 over without discarding the old progress, choose another state directory. If

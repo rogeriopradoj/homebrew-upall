@@ -25,7 +25,7 @@ printf 'brew %s\n' "$*" >> "$TEST_LOG"
 case "$*" in
     '--prefix') echo "$TEST_PREFIX" ;;
     '--cache') echo "$TEST_CACHE" ;;
-    '--cache --cask first') echo "${TEST_CACHE_OVERRIDE:-$TEST_ARCHIVE}" ;;
+    '--cache --cask first'|'--cache --cask owner/tap/first') echo "${TEST_CACHE_OVERRIDE:-$TEST_ARCHIVE}" ;;
     '--cache --cask second') ;;
     'update') ;;
     'cleanup') [[ $HOMEBREW_NO_AUTOREMOVE == 1 ]] ;;
@@ -34,8 +34,14 @@ case "$*" in
         [[ ${TEST_DISCOVERY_FAILURE:-0} == 0 ]] || exit 82
         printf '%s\n' first second
         ;;
+    'outdated --cask --quiet --greedy first'|'outdated --cask --quiet --greedy owner/tap/first')
+        if [[ ${TEST_CASK_CURRENT:-0} == 1 ]]; then exit 0; fi
+        if [[ ${TEST_CASK_QUERY_ERROR:-0} == 1 ]]; then exit 1; fi
+        printf '%s\n' first
+        exit 1
+        ;;
     'upgrade --formula git'|'upgrade --formula owner/tap/tool@2') ;;
-    'upgrade --cask --greedy first')
+    'upgrade --cask --greedy first'|'upgrade --cask --greedy owner/tap/first')
         if [[ ${TEST_INTERRUPT:-0} == 1 ]]; then kill -TERM "$PPID"; fi
         [[ ${TEST_FAIL_FIRST:-0} == 0 ]]
         ;;
@@ -96,15 +102,20 @@ contains() { grep -Fq -- "$1" "$sandbox/output" || fail "missing output $1"; }
 reset_log() { : > "$TEST_LOG"; }
 
 expect_status 0 --version
-contains 'upall version 1.5.0'
+contains 'upall version 1.6.0'
 expect_status 0 --help
 contains '--min-free-gib'
 expect_status 0 --dry-run --low-disk
 contains 'Upgrade outdated casks one at a time'
+expect_status 0 --cask owner/tap/first --low-disk --dry-run
+contains 'Upgrade owner/tap/first if outdated (greedy).'
 [[ ! -s $TEST_LOG && ! -e $UPALL_STATE_DIR ]] || fail 'dry run changed state or called an updater'
 expect_status 2 --min-free-gib 05
 expect_status 2 --cask --formula
 expect_status 2 --unknown
+expect_status 2 --cask ../first
+expect_status 2 --cask first second
+expect_status 2 --cask ''
 echo 'PASS CLI, validation and side-effect-free dry run'
 
 TEST_REQUIRE_REMOVAL=1 expect_status 0 --cask --low-disk
@@ -115,6 +126,46 @@ expected=$(printf '%s\n' 'brew --prefix' 'brew --cache' 'brew update' \
 [[ ! -e $TEST_ARCHIVE && -e $TEST_CACHE/keep ]] || fail 'cleanup was not selective'
 contains 'Succeeded (3)'
 echo 'PASS sequential casks and selective cleanup'
+
+reset_log
+touch "$TEST_ARCHIVE"
+TEST_FAIL_FIRST=1 expect_status 1 --cask owner/tap/first --low-disk
+logged 'brew outdated --cask --quiet --greedy owner/tap/first'
+logged 'brew upgrade --cask --greedy owner/tap/first'
+not_logged 'brew outdated --cask --quiet --greedy'
+not_logged 'brew upgrade --cask --greedy second'
+not_logged 'brew --cache --cask owner/tap/first'
+reset_log
+expect_status 2 --cask first --low-disk --resume
+expect_status 2 --cask --low-disk --resume
+[[ ! -s $TEST_LOG ]] || fail 'resume with a different target called an updater'
+expect_status 0 --cask owner/tap/first --low-disk --resume
+logged 'brew upgrade --cask --greedy owner/tap/first'
+logged 'brew --cache --cask owner/tap/first'
+not_logged 'brew update'
+not_logged 'brew upgrade --cask --greedy second'
+[[ ! -e $TEST_ARCHIVE && -e $TEST_CACHE/keep ]] || fail 'selected cask cleanup was not selective'
+echo 'PASS named cask isolation, cleanup and resume'
+
+reset_log
+TEST_CASK_CURRENT=1 expect_status 0 --cask first
+contains 'cask/first (not reported as outdated)'
+not_logged 'brew upgrade --cask --greedy first'
+TEST_CASK_QUERY_ERROR=1 expect_status 1 --cask first
+contains 'Failed cask/first discovery'
+not_logged 'brew upgrade --cask --greedy first'
+expect_status 0 --cask first --resume
+logged 'brew upgrade --cask --greedy first'
+echo 'PASS named cask outcomes and query failure recovery'
+
+reset_log
+printf '%s\n' '1.5.0 cask 0' 'done brew/update' 'done cask/first' > "$UPALL_STATE_DIR/progress"
+expect_status 2 --cask first --resume
+expect_status 0 --cask --resume
+not_logged 'brew update'
+not_logged 'brew upgrade --cask --greedy first'
+logged 'brew upgrade --cask --greedy second'
+echo 'PASS progress compatibility with 1.5.0'
 
 reset_log
 touch "$TEST_ARCHIVE"
