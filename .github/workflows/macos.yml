@@ -29,6 +29,18 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Isolate preinstalled third-party taps on Intel
+        if: matrix.arch == 'x86_64'
+        run: |
+          # Keep runner-provided tap files outside Homebrew's discovery path.
+          saved_taps=$(mktemp -d "$RUNNER_TEMP/upall-taps.XXXXXX")
+          for tap in aws/tap hashicorp/tap; do
+            tap_path=$(brew --repository "$tap")
+            if [[ -d "$tap_path" ]]; then
+              mv "$tap_path" "$saved_taps/${tap//\//-}"
+            fi
+          done
+
       - name: Install and test the checked-out formula
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
