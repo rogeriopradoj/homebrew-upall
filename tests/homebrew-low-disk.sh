@@ -75,6 +75,8 @@ WRAPPER
 chmod +x "$fixture/bin/brew"
 PATH="$fixture/bin:$PATH" "$upall" --cask "$cask" --low-disk | tee "$fixture/upall.log"
 grep -Fx "  cask/$cask" "$fixture/upall.log"
+grep -F "upall: Removed cask/$cask cached download (" "$fixture/upall.log"
+grep -Ex 'Cask cache removed this attempt: 1 download\(s\), [0-9]+ KiB measured, 0 unmeasured\.' "$fixture/upall.log"
 test "$("$binary")" = 2.0
 test ! -e "$archive"
 test -f "$unrelated"
