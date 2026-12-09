@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0
+
+- Skip casks marked disabled by Homebrew and report the reason in the summary.
+  Deprecated casks that are still enabled and retryable upgrade failures keep
+  their usual behavior.
+
 ## 1.6.0
 
 - Pass a single cask token or `owner/tap/token` to `--cask`, including in

@@ -29,6 +29,11 @@ case "$*" in
     '--cache --cask second') ;;
     'update') ;;
     'cleanup') [[ $HOMEBREW_NO_AUTOREMOVE == 1 ]] ;;
+    'info --cask --installed --json=v2')
+        if [[ ${TEST_CASK_METADATA_ERROR:-0} == 1 ]]; then exit 87; fi
+        empty_inventory='{"casks":[]}'
+        printf '%s\n' "${TEST_CASK_METADATA:-$empty_inventory}"
+        ;;
     'outdated --formula --quiet') printf '%s\n' 'git' 'owner/tap/tool@2' ;;
     'outdated --cask --quiet --greedy')
         [[ ${TEST_DISCOVERY_FAILURE:-0} == 0 ]] || exit 82
@@ -102,7 +107,7 @@ contains() { grep -Fq -- "$1" "$sandbox/output" || fail "missing output $1"; }
 reset_log() { : > "$TEST_LOG"; }
 
 expect_status 0 --version
-contains 'upall version 1.6.0'
+contains 'upall version 1.7.0'
 expect_status 0 --help
 contains '--min-free-gib'
 expect_status 0 --dry-run --low-disk
@@ -120,12 +125,37 @@ echo 'PASS CLI, validation and side-effect-free dry run'
 
 TEST_REQUIRE_REMOVAL=1 expect_status 0 --cask --low-disk
 expected=$(printf '%s\n' 'brew --prefix' 'brew --cache' 'brew update' \
-    'brew outdated --cask --quiet --greedy' 'brew upgrade --cask --greedy first' \
+    'brew outdated --cask --quiet --greedy' 'brew info --cask --installed --json=v2' \
+    'brew upgrade --cask --greedy first' \
     'brew --cache --cask first' 'brew upgrade --cask --greedy second' 'brew --cache --cask second')
 [[ $(cat "$TEST_LOG") == "$expected" ]] || fail 'unexpected cask command order'
 [[ ! -e $TEST_ARCHIVE && -e $TEST_CACHE/keep ]] || fail 'cleanup was not selective'
 contains 'Succeeded (3)'
 echo 'PASS sequential casks and selective cleanup'
+
+reset_log
+disabled_metadata='{"casks":[{"token":"first","tap":"owner/tap","disabled":true,"disable_reason":"fails_gatekeeper_check"},{"token":"second","deprecated":true,"disabled":false}]}'
+TEST_CASK_METADATA="$disabled_metadata" expect_status 0 --cask --low-disk
+contains 'cask/first (disabled: fails_gatekeeper_check)'
+contains 'Failed (0)'
+not_logged 'brew upgrade --cask --greedy first'
+not_logged 'brew --cache --cask first'
+logged 'brew upgrade --cask --greedy second'
+[[ ! -e $UPALL_STATE_DIR/progress ]] || fail 'disabled cask left resumable work'
+reset_log
+TEST_CASK_METADATA="$disabled_metadata" expect_status 0 --cask owner/tap/first --low-disk
+contains 'cask/owner/tap/first (disabled: fails_gatekeeper_check)'
+not_logged 'brew outdated --cask --quiet --greedy owner/tap/first'
+not_logged 'brew upgrade --cask --greedy owner/tap/first'
+echo 'PASS disabled casks are skipped in bulk and named workflows'
+
+reset_log
+TEST_CASK_METADATA_ERROR=1 TEST_FAIL_FIRST=1 expect_status 1 --cask
+contains 'Could not inspect disabled casks'
+contains 'Failed cask/first'
+logged 'brew upgrade --cask --greedy second'
+expect_status 0 --cask --resume
+echo 'PASS missing metadata preserves retryable upgrade failures'
 
 reset_log
 touch "$TEST_ARCHIVE"
