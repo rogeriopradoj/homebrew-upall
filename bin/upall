@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-VERSION=1.6.0
+VERSION=1.7.0
 
 usage() {
     cat <<'HELP'
@@ -123,6 +123,7 @@ trap 'printf "upall: Interrupted. Run again with --resume.\n" >&2; exit 143' TER
 if (( resume )); then
     IFS= read -r previous < "$state" || die 'No unfinished run to resume.'
     if [[ $previous != "$signature" &&
+          $previous != "1.6.0 ${signature#* }" &&
           ( -n $cask_target || $previous != "1.5.0 $mode $low_disk" ) ]]; then
         die 'Resume with the same version, selector, cask and low-disk setting.'
     fi
@@ -225,8 +226,38 @@ upgrade_cask() {
     fi
 }
 
+load_disabled_casks() {
+    local metadata
+    disabled_casks=
+    if ! command -v jq >/dev/null ||
+       ! metadata=$(brew info --cask --installed --json=v2) ||
+       ! disabled_casks=$(jq -r '
+           .casks[] | select(.disabled == true) |
+           [.token, (if .tap then .tap + "/" + .token else .token end),
+            (.disable_reason // "reason unavailable")] | @tsv
+       ' <<< "$metadata"); then
+        disabled_casks=
+        printf '%s\n' 'upall: Could not inspect disabled casks. Continuing with Homebrew upgrade checks.' >&2
+    fi
+}
+
+skip_disabled_cask() {
+    local item=$1 token qualified reason
+    while IFS=$'\t' read -r token qualified reason; do
+        if [[ $item == "$token" || $item == "$qualified" ]]; then
+            record_skip "cask/$item (disabled: $reason)"
+            return 0
+        fi
+    done <<< "$disabled_casks"
+    return 1
+}
+
 upgrade_selected_cask() {
     local output status=0
+    load_disabled_casks
+    if skip_disabled_cask "$cask_target"; then
+        return
+    fi
     output=$(brew outdated --cask --quiet --greedy "$cask_target") || status=$?
 
     # For a named query Homebrew returns 1 when the cask is outdated.
@@ -247,6 +278,9 @@ brew_items() {
         record_failure "$kind discovery"
         return
     fi
+    if [[ $kind == cask && -n $output ]]; then
+        load_disabled_casks
+    fi
     while IFS= read -r item; do
         [[ -n $item ]] || continue
         if [[ ! $item =~ ^[[:alnum:]][[:alnum:]_.+@-]*(/[[:alnum:]][[:alnum:]_.+@-]*){0,2}$ ]]; then
@@ -254,7 +288,7 @@ brew_items() {
             continue
         fi
         if [[ $kind == cask ]]; then
-            run_step "cask/$item" upgrade_cask "$item"
+            skip_disabled_cask "$item" || run_step "cask/$item" upgrade_cask "$item"
         else
             run_step "formula/$item" brew upgrade --formula "$item"
         fi

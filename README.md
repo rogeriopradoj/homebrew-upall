@@ -33,6 +33,10 @@ auto-updating or `version :latest`. The legacy `brew cu` extension is no longer
 required. Homebrew reports its own warnings about taps and discontinued casks.
 An upgrade that Homebrew rejects is reported as a failure and the next item is
 attempted. Review tap warnings before deciding which sources to trust.
+When Homebrew marks an installed cask as disabled, Upall skips it if selected
+explicitly or encountered in the upgrade list and reports Homebrew's reason.
+Deprecated casks that are still enabled can be upgraded. If Upall cannot read
+the metadata, it warns and lets Homebrew check upgrade eligibility as usual.
 
 Set the free-space minimum with `--min-free-gib N` or `UPALL_MIN_FREE_GIB`
 (default 5 GiB, 0 disables the check). Upall checks your home and temporary
@@ -105,7 +109,7 @@ review any replacement before deciding what to do with the installed app.
 
 ## Development
 
-Run `bash tests/upall.sh` from the checkout with Bash and Zsh installed.
+Run `bash tests/upall.sh` from the checkout with Bash, Zsh, and jq installed.
 The suite uses temporary files and mock updaters. Run
 `shellcheck bin/upall tests/upall.sh` to lint the shell scripts.
 See [CHANGELOG.md](CHANGELOG.md) for version history.

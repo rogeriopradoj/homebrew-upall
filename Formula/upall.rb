@@ -1,11 +1,12 @@
 class Upall < Formula
   desc "Update macOS apps, packages, and developer tools"
   homepage "https://github.com/rogeriopradoj/homebrew-upall"
-  url "https://raw.githubusercontent.com/rogeriopradoj/homebrew-upall/bea24e6fc9d711a42af1b7fa132dbce671aadc52/bin/upall"
-  version "1.6.0"
-  sha256 "05d1464283d88dc92ec237c1a5cba01c7341363b3a3116c7b6cb86aa06d7cf9f"
+  url "https://raw.githubusercontent.com/rogeriopradoj/homebrew-upall/8da1635a878744f5a7f794afab61fc3d0eae33b6/bin/upall"
+  version "1.7.0"
+  sha256 "199abd7f8bfbdc2b0dbea91b5dbb08332fc2511bed276272c6948be7ec68eebf"
 
   depends_on :macos
+  depends_on "jq"
 
   def install
     bin.install "upall"
