@@ -54,13 +54,26 @@ binary=$(brew --prefix)/bin/$token
 test "$("$binary")" = 1.0
 
 write_cask_version 2.0
-git -C "$(brew --repository "$tap")" pull --ff-only
+fixture_checkout=$(brew --repository "$tap")
+git -C "$fixture_checkout" pull --ff-only
 brew fetch --cask "$cask"
 archive=$(brew --cache --cask "$cask")
 test -f "$archive"
 unrelated=$(mktemp "$(brew --cache)/downloads/upall-ci-unrelated.XXXXXX")
 
-"$upall" --cask "$cask" --low-disk | tee "$fixture/upall.log"
+# Refresh only the local fixture tap. All cask and cache commands use real Homebrew.
+UPALL_TEST_BREW=$(command -v brew)
+export UPALL_TEST_BREW UPALL_TEST_TAP="$fixture_checkout"
+mkdir "$fixture/bin"
+cat > "$fixture/bin/brew" <<'WRAPPER'
+#!/bin/sh
+if [ "$#" -eq 1 ] && [ "$1" = update ]; then
+    exec git -C "$UPALL_TEST_TAP" pull --ff-only
+fi
+exec "$UPALL_TEST_BREW" "$@"
+WRAPPER
+chmod +x "$fixture/bin/brew"
+PATH="$fixture/bin:$PATH" "$upall" --cask "$cask" --low-disk | tee "$fixture/upall.log"
 grep -Fx "  cask/$cask" "$fixture/upall.log"
 test "$("$binary")" = 2.0
 test ! -e "$archive"
