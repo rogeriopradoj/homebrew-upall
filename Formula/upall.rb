@@ -1,7 +1,7 @@
 class Upall < Formula
   desc "Update macOS apps, packages, and developer tools"
-  homepage "https://rogeriopradoj.github.io/homebrew-bin/#upall"
-  url "https://raw.githubusercontent.com/rogeriopradoj/homebrew-bin/79e2ef9826059062208dad64a05dbb6e5ff40963/bin/upall"
+  homepage "https://github.com/rogeriopradoj/homebrew-upall"
+  url "https://raw.githubusercontent.com/rogeriopradoj/homebrew-upall/6c8783828e96803002ab163edda2970cfc7f849e/bin/upall"
   version "1.5.0"
   sha256 "b0dffddc39d626e4232449e2c25d5ed65e068dc019d869818fdd92c28e573ae7"
 
