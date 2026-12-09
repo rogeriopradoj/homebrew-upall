@@ -29,6 +29,18 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Isolate preinstalled third-party taps on Intel
+        if: matrix.arch == 'x86_64'
+        run: |
+          # Keep runner-provided tap files outside Homebrew's discovery path.
+          saved_taps=$(mktemp -d "$RUNNER_TEMP/upall-taps.XXXXXX")
+          for tap in aws/tap hashicorp/tap; do
+            tap_path=$(brew --repository "$tap")
+            if [[ -d "$tap_path" ]]; then
+              mv "$tap_path" "$saved_taps/${tap//\//-}"
+            fi
+          done
+
       - name: Install and test the checked-out formula
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
@@ -41,7 +53,18 @@ jobs:
       - name: Run mock tests with macOS Bash
         run: PATH="/bin:$PATH" /bin/bash tests/upall.sh
 
+      - name: Exercise a real low-disk cask upgrade
+        run: |
+          if /bin/bash tests/homebrew-low-disk.sh >"$RUNNER_TEMP/upall-integration.log" 2>&1; then
+            cat "$RUNNER_TEMP/upall-integration.log"
+          else
+            cat "$RUNNER_TEMP/upall-integration.log"
+            error=$(awk '/^(Error:|fatal:|upall: Failed)/ { line = $0 } END { print line }' "$RUNNER_TEMP/upall-integration.log")
+            printf '::error::%s\n' "${error:-See the fixture test log.}"
+            exit 1
+          fi
+
       - name: Lint shell scripts
         run: |
           command -v shellcheck >/dev/null || brew install shellcheck
-          shellcheck bin/upall tests/upall.sh
+          shellcheck bin/upall tests/*.sh
