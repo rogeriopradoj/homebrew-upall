@@ -45,6 +45,10 @@ filesystems, the Homebrew prefix and cache for Homebrew operations, and
 may require additional room for extraction. In low-disk mode Upall removes
 only the regular download file that Homebrew identifies for each successful
 cask. Upall leaves unexpected paths and unsuccessful downloads in place.
+Low-disk mode reports each removed download and totals the measured disk
+usage for the current attempt. This measures the files before removal.
+Actual free space can change by a different amount due to filesystem snapshots,
+shared blocks, or other activity.
 Run Upall after any other Homebrew installation or upgrade has finished.
 
 Dry runs describe stages without listing actual pending packages, refreshing

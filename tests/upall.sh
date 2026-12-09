@@ -66,6 +66,12 @@ if [[ ${TEST_DROP_AFTER_FIRST:-0} == 1 && $* == *"$TEST_CACHE" ]] &&
 fi
 printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nmock 100000000 0 %s 0%% /\n' "$available"
 MOCK
+cat > "$TEST_MOCKS/du" <<'MOCK'
+#!/usr/bin/env bash
+[[ $1 == -k && $2 == "$TEST_ARCHIVE" ]] || exit 88
+[[ ${TEST_DU_FAILURE:-0} == 0 ]] || exit 89
+printf '2048\t%s\n' "$2"
+MOCK
 cat > "$TEST_MOCKS/mas" <<'MOCK'
 #!/usr/bin/env bash
 printf 'mas %s\n' "$*" >> "$TEST_LOG"
@@ -107,7 +113,7 @@ contains() { grep -Fq -- "$1" "$sandbox/output" || fail "missing output $1"; }
 reset_log() { : > "$TEST_LOG"; }
 
 expect_status 0 --version
-contains 'upall version 1.8.0'
+contains 'upall version 1.9.0'
 expect_status 0 --help
 contains '--min-free-gib'
 expect_status 0 --dry-run --low-disk
@@ -131,7 +137,18 @@ expected=$(printf '%s\n' 'brew --prefix' 'brew --cache' 'brew update' \
 [[ $(cat "$TEST_LOG") == "$expected" ]] || fail 'unexpected cask command order'
 [[ ! -e $TEST_ARCHIVE && -e $TEST_CACHE/keep ]] || fail 'cleanup was not selective'
 contains 'Succeeded (3)'
+contains 'Removed cask/first cached download (2.00 MiB on disk).'
+contains 'No cached download found for cask/second.'
+contains 'Cask cache removed this attempt: 1 download(s), 2.00 MiB measured, 0 unmeasured.'
 echo 'PASS sequential casks and selective cleanup'
+
+reset_log
+touch "$TEST_ARCHIVE"
+TEST_DU_FAILURE=1 expect_status 0 --cask first --low-disk
+contains 'Removed cask/first cached download (size unavailable).'
+contains 'Cask cache removed this attempt: 1 download(s), 0 KiB measured, 1 unmeasured.'
+[[ ! -e $TEST_ARCHIVE && -e $TEST_CACHE/keep ]] || fail 'measurement failure changed cleanup'
+echo 'PASS cleanup still works when disk usage cannot be measured'
 
 reset_log
 disabled_metadata='{"casks":[{"token":"first","tap":"owner/tap","disabled":true,"disable_reason":"fails_gatekeeper_check"},{"token":"second","deprecated":true,"disabled":false}]}'
@@ -217,7 +234,11 @@ logged 'brew cleanup'
 echo 'PASS cleanup-only progress is restored'
 
 reset_log
-printf '%s\n' '1.8.0 cask 1 ../untrusted' 'min-free-gib 5' > "$UPALL_STATE_DIR/progress"
+printf '%s\n' '1.8.0 cask 1 first' 'min-free-gib 8' > "$UPALL_STATE_DIR/progress"
+expect_status 0 --resume --dry-run
+contains 'minimum free space: 8 GiB'
+contains 'Upgrade first if outdated'
+printf '%s\n' '1.9.0 cask 1 ../untrusted' 'min-free-gib 5' > "$UPALL_STATE_DIR/progress"
 expect_status 2 --resume
 contains 'Invalid saved cask'
 [[ ! -s $TEST_LOG ]] || fail 'invalid progress ran Homebrew'
