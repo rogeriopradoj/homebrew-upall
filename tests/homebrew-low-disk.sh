@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+trap 'printf "::error file=tests/homebrew-low-disk.sh,line=%s::Fixture test failed\n" "$LINENO"' ERR
 
 if [[ ${GITHUB_ACTIONS:-} != true || $(uname -s) != Darwin ]]; then
     printf '%s\n' 'Run this test on a disposable GitHub-hosted macOS runner.' >&2

@@ -42,7 +42,15 @@ jobs:
         run: PATH="/bin:$PATH" /bin/bash tests/upall.sh
 
       - name: Exercise a real low-disk cask upgrade
-        run: /bin/bash tests/homebrew-low-disk.sh
+        run: |
+          if /bin/bash tests/homebrew-low-disk.sh >"$RUNNER_TEMP/upall-integration.log" 2>&1; then
+            cat "$RUNNER_TEMP/upall-integration.log"
+          else
+            cat "$RUNNER_TEMP/upall-integration.log"
+            error=$(awk '/^(Error:|fatal:|upall: Failed)/ { line = $0 } END { print line }' "$RUNNER_TEMP/upall-integration.log")
+            printf '::error::%s\n' "${error:-See the fixture test log.}"
+            exit 1
+          fi
 
       - name: Lint shell scripts
         run: |
