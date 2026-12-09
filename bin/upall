@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 
-VERSION=1.5.0
+VERSION=1.6.0
 
 usage() {
     cat <<'HELP'
-Usage: upall [--formula | --cask | --mas | --composer | --oh-my-zsh | --cleanup]
+Usage: upall [--formula | --cask [CASK] | --mas | --composer | --oh-my-zsh | --cleanup]
              [--low-disk] [--min-free-gib N] [--resume] [--dry-run]
        upall --version | --help
 
 With no selector, update Oh My Zsh, Homebrew formulae and casks, Mac App
 Store apps, and Composer. Homebrew and App Store items run sequentially.
+  --cask [CASK]     Update all outdated casks or only the named cask.
   --cleanup         Run standard Homebrew cleanup without autoremove.
   --low-disk        Discard the cached download after each successful cask.
   --min-free-gib N  Minimum free GiB before updates (default 5, 0 disables).
                     Also configurable with UPALL_MIN_FREE_GIB.
-  --resume          Continue with the original selector and low-disk setting.
+  --resume          Continue with the original selector, cask and low-disk setting.
   --dry-run         Show the selected stages without running package managers.
 HELP
 }
@@ -25,6 +26,7 @@ die() {
 }
 
 mode=all
+cask_target=
 low_disk=0
 dry_run=0
 resume=0
@@ -49,6 +51,12 @@ while (( $# )); do
         --formula|--cask|--mas|--composer|--oh-my-zsh|--cleanup)
             [[ $mode == all ]] || die 'Choose one update selector.'
             mode=${1#--}
+            if [[ $mode == cask && $# -ge 2 && $2 != -* ]]; then
+                cask_target=$2
+                [[ $cask_target =~ ^([[:alnum:]][[:alnum:]_.-]*/[[:alnum:]][[:alnum:]_.-]*/)?[[:alnum:]][[:alnum:]@+_.-]*$ ]] ||
+                    die 'Use a cask token or owner/tap/token after --cask.'
+                shift
+            fi
             ;;
         --low-disk) low_disk=1 ;;
         --dry-run) dry_run=1 ;;
@@ -81,7 +89,13 @@ if (( dry_run )); then
         printf '%s\n' 'Refresh Homebrew metadata.'
     fi
     run_stage formula && printf '%s\n' 'Upgrade outdated formulae one at a time.'
-    run_stage cask && printf '%s\n' 'Upgrade outdated casks one at a time (greedy).'
+    if run_stage cask; then
+        if [[ -n $cask_target ]]; then
+            printf 'Upgrade %s if outdated (greedy).\n' "$cask_target"
+        else
+            printf '%s\n' 'Upgrade outdated casks one at a time (greedy).'
+        fi
+    fi
     (( low_disk )) && printf '%s\n' 'Discard the cached download after each successful cask.'
     run_stage mas && printf '%s\n' 'Update outdated Mac App Store apps one at a time.'
     run_stage composer && printf '%s\n' 'Update Composer when supported and update global packages.'
@@ -99,6 +113,7 @@ lock=$state_dir/lock
 state=$state_dir/progress
 [[ $mode != cleanup ]] || state=$state_dir/cleanup-progress
 signature="$VERSION $mode $low_disk"
+[[ -z $cask_target ]] || signature+=" $cask_target"
 mkdir "$lock" 2>/dev/null || die "Another run holds $lock. See --help and the resume documentation."
 trap 'rmdir "$lock"' EXIT
 trap 'printf "upall: Interrupted. Run again with --resume.\n" >&2; exit 130' INT
@@ -107,7 +122,10 @@ trap 'printf "upall: Interrupted. Run again with --resume.\n" >&2; exit 143' TER
 
 if (( resume )); then
     IFS= read -r previous < "$state" || die 'No unfinished run to resume.'
-    [[ $previous == "$signature" ]] || die 'Resume with the same version, selector and low-disk setting.'
+    if [[ $previous != "$signature" &&
+          ( -n $cask_target || $previous != "1.5.0 $mode $low_disk" ) ]]; then
+        die 'Resume with the same version, selector, cask and low-disk setting.'
+    fi
 else
     [[ ! -e $state ]] || die "Unfinished run at $state. Use --resume with the original options."
     printf '%s\n' "$signature" > "$state" || die 'Cannot initialize progress file.'
@@ -207,6 +225,20 @@ upgrade_cask() {
     fi
 }
 
+upgrade_selected_cask() {
+    local output status=0
+    output=$(brew outdated --cask --quiet --greedy "$cask_target") || status=$?
+
+    # For a named query Homebrew returns 1 when the cask is outdated.
+    if [[ $status == 1 && $output == "${cask_target##*/}" ]]; then
+        run_step "cask/$cask_target" upgrade_cask "$cask_target"
+    elif [[ $status == 0 && -z $output ]]; then
+        record_skip "cask/$cask_target (not reported as outdated)"
+    else
+        record_failure "cask/$cask_target discovery"
+    fi
+}
+
 brew_items() {
     local kind=$1 output item
     local flags=()
@@ -250,7 +282,13 @@ if run_stage formula || run_stage cask; then
         if run_step brew/update brew update; then
             brew_cache_real=$(cd -P -- "$brew_cache" 2>/dev/null && pwd -P)
             run_stage formula && brew_items formula
-            run_stage cask && brew_items cask
+            if run_stage cask; then
+                if [[ -n $cask_target ]]; then
+                    upgrade_selected_cask
+                else
+                    brew_items cask
+                fi
+            fi
         else
             record_skip 'Homebrew packages (metadata refresh incomplete)'
         fi
@@ -314,7 +352,7 @@ print_summary Succeeded "${successes[@]}"
 print_summary Failed "${failures[@]}"
 print_summary Skipped "${skipped[@]}"
 if (( ${#failures[@]} || disk_blocks )); then
-    printf 'Run again with --resume and the original selector and low-disk setting. Progress: %s\n' "$state" >&2
+    printf 'Run again with --resume and the original selector, cask and low-disk setting. Progress: %s\n' "$state" >&2
     exit 1
 fi
 rm -f -- "$state" || die 'Cannot remove completed progress file.'
