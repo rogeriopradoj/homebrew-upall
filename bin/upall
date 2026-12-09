@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-VERSION=1.7.0
+VERSION=1.8.0
 
 usage() {
     cat <<'HELP'
@@ -15,7 +15,7 @@ Store apps, and Composer. Homebrew and App Store items run sequentially.
   --low-disk        Discard the cached download after each successful cask.
   --min-free-gib N  Minimum free GiB before updates (default 5, 0 disables).
                     Also configurable with UPALL_MIN_FREE_GIB.
-  --resume          Continue with the original selector, cask and low-disk setting.
+  --resume          Continue an unfinished run using its saved options.
   --dry-run         Show the selected stages without running package managers.
 HELP
 }
@@ -31,6 +31,9 @@ low_disk=0
 dry_run=0
 resume=0
 min_free=${UPALL_MIN_FREE_GIB-5}
+min_free_override=0
+cask_pattern='^([[:alnum:]][[:alnum:]_.-]*/[[:alnum:]][[:alnum:]_.-]*/)?[[:alnum:]][[:alnum:]@+_.-]*$'
+min_free_pattern='^(0|[1-9][0-9]{0,5})$'
 
 if [[ $# == 1 ]]; then
     case $1 in
@@ -53,7 +56,7 @@ while (( $# )); do
             mode=${1#--}
             if [[ $mode == cask && $# -ge 2 && $2 != -* ]]; then
                 cask_target=$2
-                [[ $cask_target =~ ^([[:alnum:]][[:alnum:]_.-]*/[[:alnum:]][[:alnum:]_.-]*/)?[[:alnum:]][[:alnum:]@+_.-]*$ ]] ||
+                [[ $cask_target =~ $cask_pattern ]] ||
                     die 'Use a cask token or owner/tap/token after --cask.'
                 shift
             fi
@@ -64,6 +67,7 @@ while (( $# )); do
         --min-free-gib)
             (( $# >= 2 )) || die '--min-free-gib requires a value.'
             min_free=$2
+            min_free_override=1
             shift
             ;;
         *) die "Unknown option: $1. See --help." ;;
@@ -71,12 +75,83 @@ while (( $# )); do
     shift
 done
 
-[[ $min_free =~ ^(0|[1-9][0-9]{0,5})$ ]] ||
+[[ $min_free =~ $min_free_pattern ]] ||
     die 'Minimum free space must be a whole number from 0 to 999999 GiB.'
-min_kib=$(( min_free * 1024 * 1024 ))
 if (( low_disk )) && [[ $mode != all && $mode != cask ]]; then
     die '--low-disk requires the full or cask workflow.'
 fi
+
+state_dir=${UPALL_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/upall}
+state=$state_dir/progress
+[[ $mode != cleanup ]] || state=$state_dir/cleanup-progress
+if (( ! dry_run || resume )); then
+    [[ $state_dir == /* ]] || die 'The state directory must be an absolute path.'
+fi
+
+if (( ! dry_run )); then
+    umask 077
+    mkdir -p "$state_dir" || die 'Cannot create the state directory.'
+    [[ -O $state_dir && ! -L $state_dir ]] || die 'Use a state directory that you own.'
+    lock=$state_dir/lock
+    mkdir "$lock" 2>/dev/null || die "Another run holds $lock. See --help and the resume documentation."
+    trap 'rm -f -- "$lock/progress"; rmdir "$lock"' EXIT
+    trap 'printf "upall: Interrupted. Run again with --resume.\n" >&2; exit 130' INT
+    trap 'printf "upall: Interrupted. Run again with --resume.\n" >&2; exit 143' TERM
+fi
+
+if (( resume )); then
+    infer_selection=0
+    if [[ $mode == all && $low_disk == 0 ]]; then
+        infer_selection=1
+        if [[ ! -e $state && ! -L $state ]]; then
+            state=$state_dir/cleanup-progress
+        fi
+    fi
+    [[ ! -L $state ]] || die 'Unexpected progress file type.'
+    [[ -f $state ]] || die 'No unfinished run to resume.'
+    {
+        read -r saved_version saved_mode saved_low_disk saved_cask ||
+            die 'Could not read saved selection.'
+        read -r saved_floor_key saved_floor || saved_floor_key=
+    } < "$state"
+    case $saved_version in
+        1.5.0) [[ -z $saved_cask ]] || die 'Invalid saved selection.' ;;
+        1.6.0|1.7.0) ;;
+        "$VERSION")
+            [[ $saved_floor_key == min-free-gib && $saved_floor =~ $min_free_pattern ]] ||
+                die 'Invalid saved minimum free space.'
+            if (( ! min_free_override )); then
+                min_free=$saved_floor
+            fi
+            ;;
+        *) die 'Progress was saved by an unsupported Upall version.' ;;
+    esac
+    case $saved_mode in
+        all|formula|cask|mas|composer|oh-my-zsh) [[ $state == "$state_dir/progress" ]] ;;
+        cleanup) [[ $state == "$state_dir/cleanup-progress" ]] ;;
+        *) false ;;
+    esac || die 'Invalid saved selector.'
+    [[ $saved_low_disk == 0 || ( $saved_low_disk == 1 && ( $saved_mode == all || $saved_mode == cask ) ) ]] ||
+        die 'Invalid saved low-disk setting.'
+    [[ -z $saved_cask || ( $saved_mode == cask && $saved_cask =~ $cask_pattern ) ]] ||
+        die 'Invalid saved cask.'
+    if (( infer_selection )); then
+        mode=$saved_mode
+        cask_target=$saved_cask
+        low_disk=$saved_low_disk
+    elif [[ $mode != "$saved_mode" || $cask_target != "$saved_cask" || $low_disk != "$saved_low_disk" ]]; then
+        die 'Resume with the original selector, cask and low-disk setting, or omit them.'
+    fi
+elif (( ! dry_run )); then
+    [[ ! -e $state && ! -L $state ]] || die "Unfinished run at $state. Use --resume."
+    signature="$VERSION $mode $low_disk"
+    [[ -z $cask_target ]] || signature+=" $cask_target"
+    if ! printf '%s\nmin-free-gib %s\n' "$signature" "$min_free" > "$lock/progress" ||
+       ! mv -- "$lock/progress" "$state"; then
+        die 'Cannot initialize progress file.'
+    fi
+fi
+min_kib=$(( min_free * 1024 * 1024 ))
 
 run_stage() {
     [[ $mode == all || $mode == "$1" ]]
@@ -102,34 +177,6 @@ if (( dry_run )); then
     [[ $mode == cleanup ]] && printf '%s\n' 'Run standard Homebrew cleanup without autoremove.'
     (( resume )) && printf '%s\n' 'Resume using the existing progress file during execution.'
     exit 0
-fi
-
-umask 077
-state_dir=${UPALL_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/upall}
-[[ $state_dir == /* ]] || die 'The state directory must be an absolute path.'
-mkdir -p "$state_dir" || die 'Cannot create the state directory.'
-[[ -O $state_dir && ! -L $state_dir ]] || die 'Use a state directory that you own.'
-lock=$state_dir/lock
-state=$state_dir/progress
-[[ $mode != cleanup ]] || state=$state_dir/cleanup-progress
-signature="$VERSION $mode $low_disk"
-[[ -z $cask_target ]] || signature+=" $cask_target"
-mkdir "$lock" 2>/dev/null || die "Another run holds $lock. See --help and the resume documentation."
-trap 'rmdir "$lock"' EXIT
-trap 'printf "upall: Interrupted. Run again with --resume.\n" >&2; exit 130' INT
-trap 'printf "upall: Interrupted. Run again with --resume.\n" >&2; exit 143' TERM
-[[ ! -L $state && ( ! -e $state || -f $state ) ]] || die 'Unexpected progress file type.'
-
-if (( resume )); then
-    IFS= read -r previous < "$state" || die 'No unfinished run to resume.'
-    if [[ $previous != "$signature" &&
-          $previous != "1.6.0 ${signature#* }" &&
-          ( -n $cask_target || $previous != "1.5.0 $mode $low_disk" ) ]]; then
-        die 'Resume with the same version, selector, cask and low-disk setting.'
-    fi
-else
-    [[ ! -e $state ]] || die "Unfinished run at $state. Use --resume with the original options."
-    printf '%s\n' "$signature" > "$state" || die 'Cannot initialize progress file.'
 fi
 
 successes=()
@@ -386,7 +433,11 @@ print_summary Succeeded "${successes[@]}"
 print_summary Failed "${failures[@]}"
 print_summary Skipped "${skipped[@]}"
 if (( ${#failures[@]} || disk_blocks )); then
-    printf 'Run again with --resume and the original selector, cask and low-disk setting. Progress: %s\n' "$state" >&2
+    if [[ $mode == cleanup ]]; then
+        printf 'Run again with --cleanup --resume. Progress: %s\n' "$state" >&2
+    else
+        printf 'Run again with --resume. Progress: %s\n' "$state" >&2
+    fi
     exit 1
 fi
 rm -f -- "$state" || die 'Cannot remove completed progress file.'

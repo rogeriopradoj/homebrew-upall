@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.0
+
+- Restore the saved selector, cask, low-disk setting, and minimum free space
+  with `--resume`. Preview the saved workflow with `--resume --dry-run`.
+
 ## 1.7.0
 
 - Skip casks marked disabled by Homebrew and report the reason in the summary.

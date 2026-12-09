@@ -17,7 +17,7 @@ brew install rogeriopradoj/upall/upall
 upall                                # All available updaters
 upall --cask --low-disk --dry-run     # Show the stages without running Homebrew
 upall --cask --low-disk --min-free-gib 12
-upall --cask --low-disk --resume      # Continue that workflow after interruption
+upall --resume                       # Continue the unfinished workflow
 upall --cask android-studio --low-disk --dry-run
 upall --cask android-studio --low-disk
 upall --cleanup                      # Standard Homebrew cleanup, with autoremove disabled
@@ -55,9 +55,16 @@ with local progress state. Missing optional updaters are skipped in a full run
 and reported as failures when explicitly selected.
 
 Progress is stored in `${XDG_STATE_HOME:-$HOME/.local/state}/upall`, or in the
-absolute path set by `UPALL_STATE_DIR`. Rerun with `--resume` and the original
-selector, cask token if specified, and low-disk setting. You can change the free-space minimum. The
-updaters rediscover what is outdated and skip already recorded successes. A step
+absolute path set by `UPALL_STATE_DIR`. Rerun with `upall --resume` to recover
+the selector, cask, low-disk setting, and free-space minimum. Use
+`upall --resume --dry-run` to see the saved workflow or add `--min-free-gib N`
+to override its minimum for the current attempt. Progress created by versions
+1.5 through 1.7 did not include a minimum. Those runs use the current
+`UPALL_MIN_FREE_GIB` or the default unless you specify `--min-free-gib`.
+If both update and cleanup runs are pending, `--resume` selects the update.
+Use `--cleanup --resume` to select cleanup.
+
+The updaters rediscover what is outdated and skip already recorded successes. A step
 interrupted before it could record success can be attempted again. To start
 over without discarding the old progress, choose another state directory. If
 a forced shutdown leaves an empty `lock` directory behind, remove it with

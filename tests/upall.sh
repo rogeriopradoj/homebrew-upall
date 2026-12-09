@@ -107,7 +107,7 @@ contains() { grep -Fq -- "$1" "$sandbox/output" || fail "missing output $1"; }
 reset_log() { : > "$TEST_LOG"; }
 
 expect_status 0 --version
-contains 'upall version 1.7.0'
+contains 'upall version 1.8.0'
 expect_status 0 --help
 contains '--min-free-gib'
 expect_status 0 --dry-run --low-disk
@@ -159,7 +159,7 @@ echo 'PASS missing metadata preserves retryable upgrade failures'
 
 reset_log
 touch "$TEST_ARCHIVE"
-TEST_FAIL_FIRST=1 expect_status 1 --cask owner/tap/first --low-disk
+TEST_FAIL_FIRST=1 expect_status 1 --cask owner/tap/first --low-disk --min-free-gib 12
 logged 'brew outdated --cask --quiet --greedy owner/tap/first'
 logged 'brew upgrade --cask --greedy owner/tap/first'
 not_logged 'brew outdated --cask --quiet --greedy'
@@ -169,7 +169,16 @@ reset_log
 expect_status 2 --cask first --low-disk --resume
 expect_status 2 --cask --low-disk --resume
 [[ ! -s $TEST_LOG ]] || fail 'resume with a different target called an updater'
-expect_status 0 --cask owner/tap/first --low-disk --resume
+saved_progress=$(cat "$UPALL_STATE_DIR/progress")
+expect_status 0 --resume --dry-run
+contains 'minimum free space: 12 GiB'
+contains 'Upgrade owner/tap/first if outdated'
+contains 'Discard the cached download'
+[[ ! -s $TEST_LOG && ! -e $UPALL_STATE_DIR/lock ]] || fail 'resume dry run had side effects'
+[[ $(cat "$UPALL_STATE_DIR/progress") == "$saved_progress" ]] || fail 'resume dry run changed progress'
+expect_status 0 --resume --dry-run --min-free-gib 7
+contains 'minimum free space: 7 GiB'
+expect_status 0 --resume
 logged 'brew upgrade --cask --greedy owner/tap/first'
 logged 'brew --cache --cask owner/tap/first'
 not_logged 'brew update'
@@ -191,11 +200,29 @@ echo 'PASS named cask outcomes and query failure recovery'
 reset_log
 printf '%s\n' '1.5.0 cask 0' 'done brew/update' 'done cask/first' > "$UPALL_STATE_DIR/progress"
 expect_status 2 --cask first --resume
-expect_status 0 --cask --resume
+expect_status 0 --resume
 not_logged 'brew update'
 not_logged 'brew upgrade --cask --greedy first'
 logged 'brew upgrade --cask --greedy second'
 echo 'PASS progress compatibility with 1.5.0'
+
+reset_log
+printf '%s\n' '1.7.0 cleanup 0' > "$UPALL_STATE_DIR/cleanup-progress"
+expect_status 0 --resume --dry-run
+contains 'Run standard Homebrew cleanup'
+[[ ! -s $TEST_LOG ]] || fail 'cleanup dry run ran Homebrew'
+expect_status 0 --resume
+logged 'brew cleanup'
+[[ ! -e $UPALL_STATE_DIR/cleanup-progress ]] || fail 'cleanup resume left progress'
+echo 'PASS cleanup-only progress is restored'
+
+reset_log
+printf '%s\n' '1.8.0 cask 1 ../untrusted' 'min-free-gib 5' > "$UPALL_STATE_DIR/progress"
+expect_status 2 --resume
+contains 'Invalid saved cask'
+[[ ! -s $TEST_LOG ]] || fail 'invalid progress ran Homebrew'
+rm "$UPALL_STATE_DIR/progress"
+echo 'PASS corrupt saved options fail before running Homebrew'
 
 reset_log
 touch "$TEST_ARCHIVE"
