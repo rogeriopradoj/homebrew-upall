@@ -86,10 +86,13 @@ mv "$source_archive" "$source_archive.offline"
 failed_status=0
 "$upall" --cask "$cask" --low-disk >"$fixture/failed.log" 2>&1 || failed_status=$?
 # Keep the expected failure in the log without emitting GitHub error annotations.
-sed 's/^::/expected: /' "$fixture/failed.log"
+annotation_token=$(uuidgen)
+printf '::stop-commands::%s\n' "$annotation_token"
+cat "$fixture/failed.log"
+printf '::%s::\n' "$annotation_token"
 test "$failed_status" -eq 1
-grep -F 'Download failed on Cask' "$fixture/failed.log"
-grep -Fx "upall: Failed cask/$cask" "$fixture/failed.log"
+grep -Fq 'Download failed on Cask' "$fixture/failed.log"
+grep -Fxq "upall: Failed cask/$cask" "$fixture/failed.log"
 test "$("$binary")" = 1.0
 test -f "$UPALL_STATE_DIR/progress"
 test ! -e "$archive"
