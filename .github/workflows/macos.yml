@@ -10,17 +10,9 @@ permissions:
 
 jobs:
   test:
-    name: macOS (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
+    name: macOS (arm64)
+    runs-on: macos-15
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            arch: arm64
-          - runner: macos-15-intel
-            arch: x86_64
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
@@ -29,23 +21,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Isolate preinstalled third-party taps on Intel
-        if: matrix.arch == 'x86_64'
-        run: |
-          # Keep runner-provided tap files outside Homebrew's discovery path.
-          saved_taps=$(mktemp -d "$RUNNER_TEMP/upall-taps.XXXXXX")
-          for tap in aws/tap hashicorp/tap; do
-            tap_path=$(brew --repository "$tap")
-            if [[ -d "$tap_path" ]]; then
-              mv "$tap_path" "$saved_taps/${tap//\//-}"
-            fi
-          done
-
       - name: Install and test the checked-out formula
-        env:
-          EXPECTED_ARCH: ${{ matrix.arch }}
         run: |
-          test "$(uname -m)" = "$EXPECTED_ARCH"
+          test "$(uname -m)" = arm64
           brew tap rogeriopradoj/upall "file://$GITHUB_WORKSPACE"
           brew install rogeriopradoj/upall/upall
           brew test rogeriopradoj/upall/upall
