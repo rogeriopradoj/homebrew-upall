@@ -74,6 +74,12 @@ WRAPPER
 chmod +x "$fixture/bin/brew"
 export PATH="$fixture/bin:$PATH"
 
+"$upall" --cask "$cask" --dry-run --show-outdated | tee "$fixture/preview.log"
+grep -Fx "  cask/$cask" "$fixture/preview.log"
+test "$("$binary")" = 1.0
+test ! -e "$archive"
+test ! -e "$UPALL_STATE_DIR"
+
 # Make the new archive unavailable for the first attempt without changing its checksum.
 source_archive="$fixture/$token-2.0.zip"
 mv "$source_archive" "$source_archive.offline"
