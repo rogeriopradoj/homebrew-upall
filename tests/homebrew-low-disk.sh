@@ -56,9 +56,8 @@ test "$("$binary")" = 1.0
 write_cask_version 2.0
 fixture_checkout=$(brew --repository "$tap")
 git -C "$fixture_checkout" pull --ff-only
-brew fetch --cask "$cask"
 archive=$(brew --cache --cask "$cask")
-test -f "$archive"
+test ! -e "$archive"
 unrelated=$(mktemp "$(brew --cache)/downloads/upall-ci-unrelated.XXXXXX")
 
 # Refresh only the local fixture tap. All cask and cache commands use real Homebrew.
@@ -73,11 +72,29 @@ fi
 exec "$UPALL_TEST_BREW" "$@"
 WRAPPER
 chmod +x "$fixture/bin/brew"
-PATH="$fixture/bin:$PATH" "$upall" --cask "$cask" --low-disk | tee "$fixture/upall.log"
+export PATH="$fixture/bin:$PATH"
+
+# Make the new archive unavailable for the first attempt without changing its checksum.
+source_archive="$fixture/$token-2.0.zip"
+mv "$source_archive" "$source_archive.offline"
+failed_status=0
+"$upall" --cask "$cask" --low-disk >"$fixture/failed.log" 2>&1 || failed_status=$?
+cat "$fixture/failed.log"
+test "$failed_status" -eq 1
+grep -F 'Download failed on Cask' "$fixture/failed.log"
+grep -Fx "upall: Failed cask/$cask" "$fixture/failed.log"
+test "$("$binary")" = 1.0
+test -f "$UPALL_STATE_DIR/progress"
+test ! -e "$archive"
+
+mv "$source_archive.offline" "$source_archive"
+"$upall" --resume | tee "$fixture/upall.log"
+grep -Fx 'upall: Skipped brew/update (completed earlier)' "$fixture/upall.log"
 grep -Fx "  cask/$cask" "$fixture/upall.log"
 grep -F "upall: Removed cask/$cask cached download (" "$fixture/upall.log"
 grep -Ex 'Cask cache removed this attempt: 1 download\(s\), [0-9]+ KiB measured, 0 unmeasured\.' "$fixture/upall.log"
 test "$("$binary")" = 2.0
 test ! -e "$archive"
 test -f "$unrelated"
-printf '%s\n' 'PASS Homebrew upgraded the cask and Upall removed only its cached download'
+test ! -e "$UPALL_STATE_DIR/progress"
+printf '%s\n' 'PASS Upall resumed the failed cask upgrade and removed only its cached download'
