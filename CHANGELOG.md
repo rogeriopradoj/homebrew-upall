@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.0
+
+- Add `--show-outdated` to preview Homebrew's current cask queue during a dry
+  run. Plain dry runs continue to avoid calling Homebrew.
+
 ## 1.9.0
 
 - Report which cask downloads low-disk mode removes, their measured disk usage,

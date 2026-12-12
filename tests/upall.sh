@@ -37,6 +37,7 @@ case "$*" in
     'outdated --formula --quiet') printf '%s\n' 'git' 'owner/tap/tool@2' ;;
     'outdated --cask --quiet --greedy')
         [[ ${TEST_DISCOVERY_FAILURE:-0} == 0 ]] || exit 82
+        if [[ ${TEST_CASK_CURRENT:-0} == 1 ]]; then exit 0; fi
         printf '%s\n' first second
         ;;
     'outdated --cask --quiet --greedy first'|'outdated --cask --quiet --greedy owner/tap/first')
@@ -113,7 +114,7 @@ contains() { grep -Fq -- "$1" "$sandbox/output" || fail "missing output $1"; }
 reset_log() { : > "$TEST_LOG"; }
 
 expect_status 0 --version
-contains 'upall version 1.9.0'
+contains 'upall version 1.10.0'
 expect_status 0 --help
 contains '--min-free-gib'
 expect_status 0 --dry-run --low-disk
@@ -128,6 +129,31 @@ expect_status 2 --cask ../first
 expect_status 2 --cask first second
 expect_status 2 --cask ''
 echo 'PASS CLI, validation and side-effect-free dry run'
+
+expect_status 2 --show-outdated
+expect_status 2 --formula --dry-run --show-outdated
+[[ ! -s $TEST_LOG ]] || fail 'invalid preview ran Homebrew'
+preview_metadata='{"casks":[{"token":"first","disabled":true,"disable_reason":"discontinued"}]}'
+TEST_CASK_METADATA="$preview_metadata" expect_status 0 --cask --dry-run --show-outdated
+contains 'Outdated casks (current Homebrew metadata)'
+contains 'Skipped cask/first (disabled: discontinued)'
+contains '  cask/second'
+expected=$(printf '%s\n' 'brew outdated --cask --quiet --greedy' 'brew info --cask --installed --json=v2')
+[[ $(cat "$TEST_LOG") == "$expected" && ! -e $UPALL_STATE_DIR ]] ||
+    fail 'preview ran unexpected commands or wrote state'
+reset_log
+expect_status 0 --cask owner/tap/first --dry-run --show-outdated
+contains '  cask/owner/tap/first'
+not_logged 'brew outdated --cask --quiet --greedy'
+not_logged 'brew upgrade --cask --greedy owner/tap/first'
+reset_log
+TEST_CASK_CURRENT=1 expect_status 0 --cask --dry-run --show-outdated
+contains 'No outdated casks reported.'
+TEST_DISCOVERY_FAILURE=1 expect_status 1 --cask --dry-run --show-outdated
+contains 'Failed cask discovery'
+[[ ! -e $UPALL_STATE_DIR ]] || fail 'preview created progress'
+reset_log
+echo 'PASS opt-in cask preview lists or skips entries without upgrading'
 
 TEST_REQUIRE_REMOVAL=1 expect_status 0 --cask --low-disk
 expected=$(printf '%s\n' 'brew --prefix' 'brew --cache' 'brew update' \
@@ -238,7 +264,7 @@ printf '%s\n' '1.8.0 cask 1 first' 'min-free-gib 8' > "$UPALL_STATE_DIR/progress
 expect_status 0 --resume --dry-run
 contains 'minimum free space: 8 GiB'
 contains 'Upgrade first if outdated'
-printf '%s\n' '1.9.0 cask 1 ../untrusted' 'min-free-gib 5' > "$UPALL_STATE_DIR/progress"
+printf '%s\n' '1.10.0 cask 1 ../untrusted' 'min-free-gib 5' > "$UPALL_STATE_DIR/progress"
 expect_status 2 --resume
 contains 'Invalid saved cask'
 [[ ! -s $TEST_LOG ]] || fail 'invalid progress ran Homebrew'

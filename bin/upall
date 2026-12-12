@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 
-VERSION=1.9.0
+VERSION=1.10.0
 
 usage() {
     cat <<'HELP'
 Usage: upall [--formula | --cask [CASK] | --mas | --composer | --oh-my-zsh | --cleanup]
-             [--low-disk] [--min-free-gib N] [--resume] [--dry-run]
+             [--low-disk] [--min-free-gib N] [--resume] [--dry-run [--show-outdated]]
        upall --version | --help
 
 With no selector, update Oh My Zsh, Homebrew formulae and casks, Mac App
@@ -17,6 +17,7 @@ Store apps, and Composer. Homebrew and App Store items run sequentially.
                     Also configurable with UPALL_MIN_FREE_GIB.
   --resume          Continue an unfinished run using its saved options.
   --dry-run         Show the selected stages without running package managers.
+  --show-outdated   With --dry-run, query Homebrew for outdated casks.
 HELP
 }
 
@@ -29,6 +30,7 @@ mode=all
 cask_target=
 low_disk=0
 dry_run=0
+show_outdated=0
 resume=0
 min_free=${UPALL_MIN_FREE_GIB-5}
 min_free_override=0
@@ -63,6 +65,7 @@ while (( $# )); do
             ;;
         --low-disk) low_disk=1 ;;
         --dry-run) dry_run=1 ;;
+        --show-outdated) show_outdated=1 ;;
         --resume) resume=1 ;;
         --min-free-gib)
             (( $# >= 2 )) || die '--min-free-gib requires a value.'
@@ -79,6 +82,9 @@ done
     die 'Minimum free space must be a whole number from 0 to 999999 GiB.'
 if (( low_disk )) && [[ $mode != all && $mode != cask ]]; then
     die '--low-disk requires the full or cask workflow.'
+fi
+if (( show_outdated && ! dry_run )); then
+    die '--show-outdated requires --dry-run.'
 fi
 
 state_dir=${UPALL_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/upall}
@@ -117,7 +123,7 @@ if (( resume )); then
     case $saved_version in
         1.5.0) [[ -z $saved_cask ]] || die 'Invalid saved selection.' ;;
         1.6.0|1.7.0) ;;
-        1.8.0|"$VERSION")
+        1.8.0|1.9.0|"$VERSION")
             [[ $saved_floor_key == min-free-gib && $saved_floor =~ $min_free_pattern ]] ||
                 die 'Invalid saved minimum free space.'
             if (( ! min_free_override )); then
@@ -156,28 +162,6 @@ min_kib=$(( min_free * 1024 * 1024 ))
 run_stage() {
     [[ $mode == all || $mode == "$1" ]]
 }
-
-if (( dry_run )); then
-    printf 'Dry run (minimum free space: %s GiB)\n' "$min_free"
-    run_stage oh-my-zsh && printf '%s\n' 'Update Oh My Zsh with Zsh.'
-    if run_stage formula || run_stage cask; then
-        printf '%s\n' 'Refresh Homebrew metadata.'
-    fi
-    run_stage formula && printf '%s\n' 'Upgrade outdated formulae one at a time.'
-    if run_stage cask; then
-        if [[ -n $cask_target ]]; then
-            printf 'Upgrade %s if outdated (greedy).\n' "$cask_target"
-        else
-            printf '%s\n' 'Upgrade outdated casks one at a time (greedy).'
-        fi
-    fi
-    (( low_disk )) && printf '%s\n' 'Discard the cached download after each successful cask.'
-    run_stage mas && printf '%s\n' 'Update outdated Mac App Store apps one at a time.'
-    run_stage composer && printf '%s\n' 'Update Composer when supported and update global packages.'
-    [[ $mode == cleanup ]] && printf '%s\n' 'Run standard Homebrew cleanup without autoremove.'
-    (( resume )) && printf '%s\n' 'Resume using the existing progress file during execution.'
-    exit 0
-fi
 
 successes=()
 failures=()
@@ -231,6 +215,10 @@ run_step() {
     shift
     if (( resume )) && grep -Fxq "done $id" "$state"; then
         record_skip "$id (completed earlier)"
+        return 0
+    fi
+    if (( dry_run )); then
+        printf '  %s\n' "$id"
         return 0
     fi
     if [[ $id != brew/cleanup ]] && ! has_space; then
@@ -356,6 +344,9 @@ brew_items() {
     if [[ $kind == cask && -n $output ]]; then
         load_disabled_casks
     fi
+    if (( dry_run )) && [[ -z $output ]]; then
+        printf '%s\n' '  No outdated casks reported.'
+    fi
     while IFS= read -r item; do
         [[ -n $item ]] || continue
         if [[ ! $item =~ ^[[:alnum:]][[:alnum:]_.+@-]*(/[[:alnum:]][[:alnum:]_.+@-]*){0,2}$ ]]; then
@@ -369,6 +360,42 @@ brew_items() {
         fi
     done <<< "$output"
 }
+
+if (( dry_run )); then
+    if (( show_outdated )) && ! run_stage cask; then
+        die '--show-outdated requires the full or cask workflow.'
+    fi
+    printf 'Dry run (minimum free space: %s GiB)\n' "$min_free"
+    run_stage oh-my-zsh && printf '%s\n' 'Update Oh My Zsh with Zsh.'
+    if run_stage formula || run_stage cask; then
+        printf '%s\n' 'Refresh Homebrew metadata.'
+    fi
+    run_stage formula && printf '%s\n' 'Upgrade outdated formulae one at a time.'
+    if run_stage cask; then
+        if [[ -n $cask_target ]]; then
+            printf 'Upgrade %s if outdated (greedy).\n' "$cask_target"
+        else
+            printf '%s\n' 'Upgrade outdated casks one at a time (greedy).'
+        fi
+    fi
+    (( low_disk )) && printf '%s\n' 'Discard the cached download after each successful cask.'
+    run_stage mas && printf '%s\n' 'Update outdated Mac App Store apps one at a time.'
+    run_stage composer && printf '%s\n' 'Update Composer when supported and update global packages.'
+    [[ $mode == cleanup ]] && printf '%s\n' 'Run standard Homebrew cleanup without autoremove.'
+    (( resume )) && printf '%s\n' 'Resume using the existing progress file during execution.'
+    if (( show_outdated )); then
+        printf '\n%s\n' 'Outdated casks (current Homebrew metadata)'
+        if ! command -v brew >/dev/null; then
+            record_failure 'Homebrew (brew missing)'
+        elif [[ -n $cask_target ]]; then
+            upgrade_selected_cask
+        else
+            brew_items cask
+        fi
+        (( ${#failures[@]} == 0 )) || exit 1
+    fi
+    exit 0
+fi
 
 if run_stage oh-my-zsh; then
     omz_dir=${ZSH:-$HOME/.oh-my-zsh}

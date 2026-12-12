@@ -74,12 +74,19 @@ WRAPPER
 chmod +x "$fixture/bin/brew"
 export PATH="$fixture/bin:$PATH"
 
+"$upall" --cask "$cask" --dry-run --show-outdated | tee "$fixture/preview.log"
+grep -Fx "  cask/$cask" "$fixture/preview.log"
+test "$("$binary")" = 1.0
+test ! -e "$archive"
+test ! -e "$UPALL_STATE_DIR"
+
 # Make the new archive unavailable for the first attempt without changing its checksum.
 source_archive="$fixture/$token-2.0.zip"
 mv "$source_archive" "$source_archive.offline"
 failed_status=0
 "$upall" --cask "$cask" --low-disk >"$fixture/failed.log" 2>&1 || failed_status=$?
-cat "$fixture/failed.log"
+# Keep the expected failure in the log without emitting GitHub error annotations.
+sed 's/^::/expected: /' "$fixture/failed.log"
 test "$failed_status" -eq 1
 grep -F 'Download failed on Cask' "$fixture/failed.log"
 grep -Fx "upall: Failed cask/$cask" "$fixture/failed.log"

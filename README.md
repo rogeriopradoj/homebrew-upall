@@ -51,8 +51,17 @@ Actual free space can change by a different amount due to filesystem snapshots,
 shared blocks, or other activity.
 Run Upall after any other Homebrew installation or upgrade has finished.
 
-Dry runs describe stages without listing actual pending packages, refreshing
-metadata, running managers, or writing progress. The final report lists
+Dry runs describe stages without running package managers or writing progress.
+Add `--show-outdated` to inspect the cask queue using current Homebrew metadata:
+
+```shell
+upall --cask --low-disk --dry-run --show-outdated
+upall --cask android-studio --dry-run --show-outdated
+```
+
+The preview disables Homebrew's automatic update and only queries cask
+metadata. Homebrew may fetch metadata if its local cache needs it.
+The final report lists
 successful, failed, and skipped steps. Exit status 1 indicates a failed step or
 an unmet space requirement. Exit status 2 indicates invalid options or an issue
 with local progress state. Missing optional updaters are skipped in a full run
