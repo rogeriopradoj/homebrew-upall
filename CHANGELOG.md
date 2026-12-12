@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.0
+
+- Report which cask downloads low-disk mode removes, their measured disk usage,
+  and the total for the current attempt.
+
 ## 1.8.0
 
 - Restore the saved selector, cask, low-disk setting, and minimum free space

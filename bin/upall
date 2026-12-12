@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-VERSION=1.8.0
+VERSION=1.9.0
 
 usage() {
     cat <<'HELP'
@@ -117,7 +117,7 @@ if (( resume )); then
     case $saved_version in
         1.5.0) [[ -z $saved_cask ]] || die 'Invalid saved selection.' ;;
         1.6.0|1.7.0) ;;
-        "$VERSION")
+        1.8.0|"$VERSION")
             [[ $saved_floor_key == min-free-gib && $saved_floor =~ $min_free_pattern ]] ||
                 die 'Invalid saved minimum free space.'
             if (( ! min_free_override )); then
@@ -183,6 +183,9 @@ successes=()
 failures=()
 skipped=()
 disk_blocks=0
+removed_downloads=0
+removed_kib=0
+unmeasured_downloads=0
 record_skip() {
     skipped+=("$*")
     printf 'upall: Skipped %s\n' "$*"
@@ -245,15 +248,26 @@ run_step() {
     fi
 }
 
+format_cache_size() {
+    LC_ALL=C awk -v kib="$1" 'BEGIN {
+        if (kib >= 1048576) printf "%.2f GiB", kib / 1048576
+        else if (kib >= 1024) printf "%.2f MiB", kib / 1024
+        else printf "%s KiB", kib
+    }'
+}
+
 # Homebrew reports the cached download path for the cask. Only remove a
 # regular file directly in the real downloads directory under its cache.
 clean_cask_download() {
-    local item=$1 archive parent filename
+    local item=$1 archive parent filename usage archive_kib
     if ! archive=$(brew --cache --cask "$item"); then
         record_skip "cask/$item cache (Homebrew could not identify the download)"
         return
     fi
-    [[ -n $archive && -e $archive ]] || return 0
+    if [[ -z $archive || ( ! -e $archive && ! -L $archive ) ]]; then
+        printf 'upall: No cached download found for cask/%s.\n' "$item"
+        return 0
+    fi
     [[ -n $brew_cache_real && $archive == /* ]] || return 1
     filename=${archive##*/}
     parent=$(cd -P -- "${archive%/*}" && pwd -P) || return 1
@@ -263,7 +277,21 @@ clean_cask_download() {
         record_skip "cask/$item cache (unexpected download path)"
         return
     fi
-    rm -f -- "$parent/$filename" || record_skip "cask/$item cache (could not remove download)"
+    usage=$(LC_ALL=C du -k "$parent/$filename" 2>/dev/null) || usage=
+    read -r archive_kib _ <<< "$usage"
+    if ! rm -f -- "$parent/$filename"; then
+        record_skip "cask/$item cache (could not remove download)"
+        return
+    fi
+
+    (( removed_downloads += 1 ))
+    if [[ $archive_kib =~ ^[0-9]{1,15}$ ]]; then
+        (( removed_kib += 10#$archive_kib ))
+        printf 'upall: Removed cask/%s cached download (%s on disk).\n' "$item" "$(format_cache_size "$archive_kib")"
+    else
+        (( unmeasured_downloads += 1 ))
+        printf 'upall: Removed cask/%s cached download (size unavailable).\n' "$item"
+    fi
 }
 
 upgrade_cask() {
@@ -432,6 +460,10 @@ printf '\nupall summary\n'
 print_summary Succeeded "${successes[@]}"
 print_summary Failed "${failures[@]}"
 print_summary Skipped "${skipped[@]}"
+if (( low_disk )); then
+    printf 'Cask cache removed this attempt: %s download(s), %s measured, %s unmeasured.\n' \
+        "$removed_downloads" "$(format_cache_size "$removed_kib")" "$unmeasured_downloads"
+fi
 if (( ${#failures[@]} || disk_blocks )); then
     if [[ $mode == cleanup ]]; then
         printf 'Run again with --cleanup --resume. Progress: %s\n' "$state" >&2
